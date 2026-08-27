@@ -863,7 +863,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
 
-    private let configs: [String: ReminderConfig] = [
+    static fileprivate let configs: [String: ReminderConfig] = [
         "start": ReminderConfig(
             emoji: "🪑", animal: "🐨", title: "工作开始", subtitle: "调整到正确坐姿",
             cuteLine: "小考拉帮你把姿势摆好啦～",
@@ -1079,7 +1079,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let today = dateFormatter.string(from: Date())
         pendingReminders.removeAll { $0.date != today }
         guard currentPanel == nil, let request = pendingReminders.first else { return }
-        guard let config = configs[request.type] else {
+        guard let config = AppDelegate.configs[request.type] else {
             pendingReminders.removeFirst()
             presentNextReminder()
             return
@@ -1225,9 +1225,55 @@ private func runPostureTests() {
 
 if CommandLine.arguments.contains("--self-test") {
     runPostureTests()
+} else if let demoIndex = CommandLine.arguments.firstIndex(of: "--demo") {
+    let mode = CommandLine.arguments.indices.contains(demoIndex + 1)
+        ? CommandLine.arguments[demoIndex + 1]
+        : "water_eye"
+    let app = NSApplication.shared
+    let delegate = DemoAppDelegate(mode: mode)
+    app.delegate = delegate
+    app.run()
 } else {
     let app = NSApplication.shared
     let delegate = AppDelegate()
     app.delegate = delegate
     app.run()
 }
+
+private final class DemoAppDelegate: NSObject, NSApplicationDelegate {
+    private let mode: String
+    private var panel: ReminderPanelController?
+    private var settingsWindow: SettingsWindowController?
+
+    init(mode: String) {
+        self.mode = mode
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+        NSApp.activate(ignoringOtherApps: true)
+
+        if mode == "settings" {
+            settingsWindow = SettingsWindowController(settings: AppSettings(), isFirstRun: true) { _ in
+                NSApp.terminate(nil)
+            }
+            settingsWindow?.window?.center()
+            settingsWindow?.showWindow(nil)
+            settingsWindow?.window?.orderFrontRegardless()
+        } else {
+            let config = AppDelegate.configs[mode] ?? AppDelegate.configs["water_eye"]!
+            let request = ReminderRequest(type: mode, extra: nil, date: "demo")
+            panel = ReminderPanelController(
+                request: request,
+                config: config,
+                stateStore: StateStore(),
+                waterTargetML: 1500,
+                cupSizeML: 250
+            ) { _ in
+                NSApp.terminate(nil)
+            }
+            panel?.present()
+        }
+    }
+}
+
