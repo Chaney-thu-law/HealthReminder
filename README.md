@@ -1,12 +1,17 @@
 # 🐨 健康提醒 HealthReminder
 
-一款为久坐办公者设计的 macOS 菜单栏健康提醒应用。纯原生 Swift/AppKit 编写，轻量、无 Python 子进程、无 Dock 图标，主打三件事：
+一款为久坐办公者设计的健康提醒应用，支持 **macOS** 与 **Windows** 双平台。主打三件事：
 
-- 💧 **喝水提醒** —— 定时提醒喝水，菜单栏实时显示今日饮水进度
+- 💧 **喝水提醒** —— 定时提醒喝水，菜单栏/托盘实时显示今日饮水进度
 - 👀 **护眼提醒** —— 20-20-20 法则，定时让眼睛休息
 - 🧍 **站立 / 走动提醒** —— 久坐后提醒站立或走动，支持有无升降桌两种模式
 
 特别适合颈椎、腰椎不适，或高度近视需要规律护眼的用户。
+
+| 平台 | 技术栈 | 源码 |
+|------|--------|------|
+| macOS | Swift / AppKit（纯原生，无 Python） | [`HealthReminder.swift`](HealthReminder.swift) |
+| Windows | C# / WinForms / .NET 8 | [`windows/`](windows/) |
 
 ## 📸 界面样例
 
@@ -26,7 +31,7 @@
 
 ![今日统计](screenshots/end.png)
 
-菜单栏常驻显示：`💧 3/6 · 🪑 端坐`（今日第几杯水 + 当前应该是坐、站、活动还是休息）。
+菜单栏常驻显示：`💧 3/6 · 🪑 端坐`（今日第几杯水 + 当前应该是坐、站、活动还是休息）。Windows 版在系统托盘悬停可看到同样信息。
 
 ## ✨ 特性
 
@@ -42,24 +47,29 @@
 
 ## 📦 安装教程
 
-### 方式一：下载发布版（推荐）
+### macOS
 
-1. 到 [Releases](../../releases) 页面下载 `HealthReminder.app.zip`
-2. 解压得到 `HealthReminder.app`
-3. 把它拖入「应用程序」文件夹（可选，但推荐）
-4. 双击运行。如果 macOS 提示“无法验证开发者”，请到 **系统设置 → 隐私与安全性**，点“仍要打开”
+**方式一：下载发布版（推荐）** —— 到 [Releases](../../releases) 页面下载 `HealthReminder-macOS.app.zip`，解压拖入「应用程序」文件夹后双击运行。如果 macOS 提示“无法验证开发者”，请到 **系统设置 → 隐私与安全性**，点“仍要打开”。
 
-### 方式二：自行构建
-
-需要 macOS 11+ 与 Xcode Command Line Tools（终端执行 `xcode-select --install` 安装）：
+**方式二：自行构建** —— 需要 macOS 11+ 与 Xcode Command Line Tools（`xcode-select --install`）：
 
 ```bash
-git clone https://github.com/your-name/HealthReminder.git
+git clone https://github.com/Chaney-thu-law/HealthReminder.git
 cd HealthReminder
 ./build_app.sh
 ```
 
-构建脚本会自动完成编译、ad-hoc 签名、注册 Launch Services，并在桌面创建快捷方式。
+### Windows
+
+需要 [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0)（Windows 10/11 均可），在 PowerShell 中：
+
+```powershell
+git clone https://github.com/Chaney-thu-law/HealthReminder.git
+cd HealthReminder\windows
+.\build_windows.ps1
+```
+
+产物为 `publish\HealthReminder.exe`，双击运行后常驻系统托盘。详细说明见 [windows/README.md](windows/README.md)。
 
 ## 🚀 使用教程
 
@@ -110,17 +120,30 @@ cd HealthReminder
 ## 🗂 项目结构
 
 ```
-HealthReminder.swift   # 全部源码（单文件 AppKit 应用）
-build_app.sh           # 一键构建 .app 脚本
-screenshots/           # README 界面截图
+HealthReminder.swift   # macOS 版全部源码（单文件 AppKit 应用）
+build_app.sh           # macOS 一键构建脚本
+windows/               # Windows 版（C# / WinForms / .NET 8）
+  HealthReminder/      #   项目源码
+  build_windows.ps1    #   一键构建脚本
+  README.md            #   Windows 说明
+screenshots/           # README 界面截图（macOS）
 legacy/                # 早期 Python/rumps 版本（仅存档，不再使用）
 ```
 
 ## 🧪 自测
 
+macOS：
+
 ```bash
 swiftc HealthReminder.swift -o /tmp/HealthReminder -framework Cocoa
 /tmp/HealthReminder --self-test
+```
+
+Windows：
+
+```powershell
+cd windows
+dotnet run --project HealthReminder -- --self-test
 ```
 
 ## ❓ 常见问题

@@ -747,7 +747,85 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 }
 
 
+private func buildSchedule(from settings: AppSettings) -> [ReminderEvent] {
+    var events: [ReminderEvent] = []
+    let standInterval = max(settings.standIntervalMinutes, 10)
+    let sitDuration = max(settings.sitDurationMinutes, 5)
+    let waterInterval = max(settings.waterEyeIntervalMinutes, 10)
+    let sortedPeriods = settings.workPeriods.sorted { $0.startHour < $1.startHour }
+
+    for period in sortedPeriods {
+        let start = max(period.startHour, 0) * 60
+        let end = max(period.endHour, period.startHour + 1) * 60
+        guard end > start else { continue }
+
+        events.append(ReminderEvent(
+            minuteOfDay: start,
+            type: "start",
+            extra: period.name,
+            posture: .sitting
+        ))
+
+        // 喝水/护眼：从时段起点每 waterInterval 分钟一次（与坐站循环独立）
+        var water = start + waterInterval
+        while water < end {
+            events.append(ReminderEvent(
+                minuteOfDay: water,
+                type: "water_eye",
+                extra: nil,
+                posture: nil
+            ))
+            water += waterInterval
+        }
+
+        // 坐站循环：坐 standInterval 分钟 → 站 sitDuration 分钟 → 循环
+        var cursor = start
+        var isStandingPhase = false
+        while true {
+            cursor += isStandingPhase ? sitDuration : standInterval
+            if cursor >= end { break }
+            events.append(ReminderEvent(
+                minuteOfDay: cursor,
+                type: isStandingPhase ? "sit" : (settings.hasStandingDesk ? "stand" : "walk"),
+                extra: nil,
+                posture: isStandingPhase
+                    ? .sitting
+                    : (settings.hasStandingDesk ? .standing : .active)
+            ))
+            isStandingPhase.toggle()
+        }
+    }
+
+    if sortedPeriods.count > 0 {
+        for period in sortedPeriods.dropLast() {
+            let end = max(period.endHour, period.startHour + 1) * 60
+            guard end < 24 * 60 else { continue }
+            let breakType = end <= 13 * 60 ? "break_noon" : "break_evening"
+            events.append(ReminderEvent(
+                minuteOfDay: end,
+                type: breakType,
+                extra: period.name,
+                posture: .resting
+            ))
+        }
+
+        if let closingPeriod = sortedPeriods.last {
+            let end = max(closingPeriod.endHour, closingPeriod.startHour + 1) * 60
+            let breakType = end >= 21 * 60 ? "end" : (end <= 13 * 60 ? "break_noon" : "break_evening")
+            events.append(ReminderEvent(
+                minuteOfDay: end,
+                type: breakType,
+                extra: closingPeriod.name,
+                posture: .resting
+            ))
+        }
+    }
+
+    return events.sorted { $0.minuteOfDay < $1.minuteOfDay }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
+
     private var statusItem: NSStatusItem!
 
     private var refreshTimer: Timer?
@@ -774,92 +852,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var schedule: [ReminderEvent] = []
 
     private func rebuildSchedule() {
-        var events: [ReminderEvent] = []
-        let standInterval = max(settings.standIntervalMinutes, 10)
-        let sitDuration = max(settings.sitDurationMinutes, 5)
-        let waterInterval = max(settings.waterEyeIntervalMinutes, 10)
-
-        for period in settings.workPeriods.sorted(by: { $0.startHour < $1.startHour }) {
-            let start = max(period.startHour, 0) * 60
-            let end = max(period.endHour, period.startHour + 1) * 60
-            guard end > start else { continue }
-
-            events.append(ReminderEvent(
-                minuteOfDay: start,
-                type: "start",
-                extra: period.name,
-                posture: .sitting
-            ))
-
-            var cursor = start
-            var isStandingPhase = false
-            var standPhaseStart = start
-
-            while cursor < end {
-                let nextWater = cursor + waterInterval
-                let phaseEnd = isStandingPhase ? standPhaseStart + sitDuration : cursor + standInterval
-                let nextBoundary = min(nextWater, phaseEnd, end)
-
-                if nextBoundary >= end { break }
-
-                if nextBoundary == phaseEnd {
-                    if isStandingPhase {
-                        events.append(ReminderEvent(
-                            minuteOfDay: phaseEnd,
-                            type: "sit",
-                            extra: nil,
-                            posture: .sitting
-                        ))
-                        cursor = phaseEnd
-                        isStandingPhase = false
-                    } else {
-                        events.append(ReminderEvent(
-                            minuteOfDay: phaseEnd,
-                            type: settings.hasStandingDesk ? "stand" : "walk",
-                            extra: nil,
-                            posture: settings.hasStandingDesk ? .standing : .active
-                        ))
-                        standPhaseStart = phaseEnd
-                        cursor = phaseEnd
-                        isStandingPhase = true
-                    }
-                } else {
-                    events.append(ReminderEvent(
-                        minuteOfDay: nextBoundary,
-                        type: "water_eye",
-                        extra: nil,
-                        posture: nil
-                    ))
-                    cursor = nextBoundary
-                }
-            }
-        }
-
-        if let closingPeriod = settings.workPeriods.sorted(by: { $0.startHour < $1.startHour }).last {
-
-            let end = max(closingPeriod.endHour, closingPeriod.startHour + 1) * 60
-            let breakType = end >= 21 * 60 ? "end" : (end <= 13 * 60 ? "break_noon" : "break_evening")
-            events.append(ReminderEvent(
-                minuteOfDay: end,
-                type: breakType,
-                extra: closingPeriod.name,
-                posture: .resting
-            ))
-        }
-
-        for period in settings.workPeriods.sorted(by: { $0.startHour < $1.startHour }).dropLast() {
-            let end = max(period.endHour, period.startHour + 1) * 60
-            guard end < 24 * 60 else { continue }
-            let breakType = end <= 13 * 60 ? "break_noon" : "break_evening"
-            events.append(ReminderEvent(
-                minuteOfDay: end,
-                type: breakType,
-                extra: period.name,
-                posture: .resting
-            ))
-        }
-
-        schedule = events.sorted { $0.minuteOfDay < $1.minuteOfDay }
+        schedule = buildSchedule(from: settings)
     }
 
 
@@ -1198,29 +1191,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 
 private func runPostureTests() {
-    let transitions: [(Int, Int, Posture)] = [
-        (0, 0, .resting), (10, 0, .sitting), (10, 40, .standing),
-        (11, 0, .sitting), (11, 40, .standing), (12, 0, .resting),
-        (14, 0, .sitting), (14, 40, .standing), (15, 0, .sitting),
-        (15, 40, .standing), (16, 0, .sitting), (16, 40, .standing),
-        (17, 0, .sitting), (17, 40, .active), (18, 0, .sitting),
-        (18, 40, .standing), (19, 0, .resting), (20, 0, .sitting),
-        (20, 40, .standing), (21, 0, .sitting), (21, 40, .standing),
-        (22, 0, .sitting), (22, 40, .standing), (23, 0, .resting),
-    ]
-    let cases: [(Int, Int, Posture)] = [
-        (9, 59, .resting), (10, 0, .sitting), (10, 39, .sitting),
-        (10, 40, .standing), (11, 59, .standing), (12, 0, .resting),
-        (13, 59, .resting), (14, 0, .sitting), (17, 40, .active),
-        (17, 59, .active), (18, 0, .sitting), (19, 0, .resting),
-        (20, 0, .sitting), (22, 59, .standing), (23, 0, .resting),
-    ]
-    for (hour, minute, expected) in cases {
-        let value = hour * 60 + minute
-        let actual = transitions.last { $0.0 * 60 + $0.1 <= value }?.2 ?? .resting
-        precondition(actual == expected, "posture test failed at \(hour):\(minute)")
+    var settings = AppSettings()
+    let events = buildSchedule(from: settings)
+
+    // 事件按时间升序
+    for index in 1..<events.count {
+        precondition(
+            events[index].minuteOfDay >= events[index - 1].minuteOfDay,
+            "schedule not sorted at \(events[index].key)"
+        )
     }
-    print("posture boundary tests passed")
+
+    // 三个时段的开始事件
+    for (minute, name) in [(600, "上午"), (840, "下午"), (1200, "晚间")] {
+        precondition(
+            events.contains { $0.minuteOfDay == minute && $0.type == "start" && $0.extra == name },
+            "missing start event \(name)@\(minute)"
+        )
+    }
+
+    // 关键事件存在性
+    precondition(events.contains { $0.minuteOfDay == 630 && $0.type == "water_eye" }, "missing water at 10:30")
+    precondition(events.contains { $0.minuteOfDay == 640 && $0.type == "stand" }, "missing stand at 10:40")
+    precondition(events.contains { $0.minuteOfDay == 720 && $0.type == "break_noon" }, "missing break_noon at 12:00")
+    precondition(events.contains { $0.minuteOfDay == 1140 && $0.type == "break_evening" }, "missing break_evening at 19:00")
+    precondition(events.contains { $0.minuteOfDay == 1380 && $0.type == "end" }, "missing end at 23:00")
+
+    // 无升降桌时 stand 全部变为 walk
+    settings.hasStandingDesk = false
+    let walkEvents = buildSchedule(from: settings)
+    precondition(!walkEvents.contains { $0.type == "stand" }, "stand should become walk without desk")
+    precondition(walkEvents.contains { $0.type == "walk" }, "walk missing without desk")
+    settings.hasStandingDesk = true
+
+    func postureAt(_ minute: Int) -> Posture {
+        events.last { $0.minuteOfDay <= minute && $0.posture != nil }?.posture ?? .resting
+    }
+
+    let cases: [(Int, Posture)] = [
+        (0, .resting), (599, .resting), (600, .sitting), (630, .sitting),
+        (640, .standing), (660, .sitting), (700, .standing), (719, .standing),
+        (720, .resting), (839, .resting), (840, .sitting), (880, .standing),
+        (900, .sitting), (940, .standing), (1060, .standing), (1119, .sitting),
+        (1140, .resting), (1200, .sitting), (1240, .standing), (1379, .standing),
+        (1380, .resting),
+    ]
+    for (minute, expected) in cases {
+        let actual = postureAt(minute)
+        precondition(
+            actual == expected,
+            "posture test failed at \(minute / 60):\(minute % 60): expected \(expected.rawValue), got \(actual.rawValue)"
+        )
+    }
+    print("schedule & posture tests passed")
 }
 
 if CommandLine.arguments.contains("--self-test") {
